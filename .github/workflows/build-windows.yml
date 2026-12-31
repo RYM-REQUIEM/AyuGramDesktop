@@ -1,0 +1,305 @@
+name: Build RequiemGram Desktop (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'CMake build configuration'
+        required: true
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - Debug
+      only_cache:
+        description: 'Only build and cache ThirdParty + Libraries (skip compiling app)'
+        required: false
+        default: false
+        type: boolean
+      enable_lto:
+        description: 'Enable LTO for Release build (higher RAM usage)'
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - dev
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'changelog.txt'
+      - 'LEGAL'
+      - 'LICENSE'
+      - 'requiem/**'
+      - '.github/**'
+      - '!.github/workflows/build-windows.yml'
+      - 'lib/xdg/**'
+      - 'snap/**'
+      - 'Telegram/build/docker/**'
+      - 'Telegram/Resources/uwp/**'
+      - 'Telegram/SourceFiles/platform/linux/**'
+      - 'Telegram/SourceFiles/platform/mac/**'
+      - 'Telegram/Telegram/**'
+      - 'Telegram/configure.sh'
+      - 'Telegram/Telegram.plist'
+
+concurrency:
+  group: requiem-win64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    name: Windows x64 (${{ inputs.build_type || 'Release' }})
+    runs-on: windows-latest
+    timeout-minutes: 350
+
+    env:
+      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Clean up preinstalled software to free disk space
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item `
+            "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", `
+            "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", `
+            "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", `
+            "C:\Program Files\MongoDB", "C:\Program Files\MySQL", "C:\ghcup", "C:\cabal", `
+            "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", `
+            "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", `
+            "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", `
+            "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", `
+            "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" `
+            -Recurse -Force -ErrorAction SilentlyContinue
+          # Keep _Instances so vswhere can locate Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item `
+            C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, `
+            C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, `
+            C:\hostedtoolcache\windows\NuGet* `
+            -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('Disk space: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare build directories
+        run: |
+          mkdir %userprofile%\TBuild\Libraries\win64
+          mkdir %userprofile%\TBuild\ThirdParty
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Resolve build parameters
+        shell: bash
+        run: |
+          BUILD_TYPE="${{ inputs.build_type || 'Release' }}"
+          ONLY_CACHE="${{ inputs.only_cache || 'false' }}"
+          ENABLE_LTO="${{ inputs.enable_lto || 'false' }}"
+          REPO_NAME="${GITHUB_REPOSITORY##*/}"
+
+          if [ "$BUILD_TYPE" = "Debug" ]; then
+            PREPARE_ARGS="skip-release silent"
+          else
+            PREPARE_ARGS="silent"
+          fi
+
+          if [ "$ENABLE_LTO" = "true" ] && [ "$BUILD_TYPE" = "Release" ]; then
+            LTO_FLAG="ON"
+          else
+            LTO_FLAG="OFF"
+          fi
+
+          echo "REPO_NAME=$REPO_NAME" >> "$GITHUB_ENV"
+          echo "BUILD_TYPE=$BUILD_TYPE" >> "$GITHUB_ENV"
+          echo "ONLY_CACHE=$ONLY_CACHE" >> "$GITHUB_ENV"
+          echo "PREPARE_ARGS=$PREPARE_ARGS" >> "$GITHUB_ENV"
+          echo "LTO_FLAG=$LTO_FLAG" >> "$GITHUB_ENV"
+          echo "Build config: $BUILD_TYPE | only_cache=$ONLY_CACHE | LTO=$LTO_FLAG | prepare='$PREPARE_ARGS'"
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: recursive
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Detect Windows SDK & compute cache key
+        shell: bash
+        run: |
+          DOCPATH="$TBUILD/$REPO_NAME/docs/building-win.md"
+          SDK="$(grep "SDK version" "$DOCPATH" | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/' || true)"
+          if [ -z "$SDK" ]; then
+            SDK="10.0.26100.0"
+          fi
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          echo "Detected Windows SDK: $SDK"
+
+          if [ "$BUILD_TYPE" = "Debug" ]; then
+            sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake || true
+          fi
+
+          sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }' > CACHE_KEY.txt
+          echo "$SDK" >> CACHE_KEY.txt
+          echo "$BUILD_TYPE" >> CACHE_KEY.txt
+          CACHE_KEY="$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')"
+          echo "CACHE_KEY=$CACHE_KEY" >> "$GITHUB_ENV"
+
+          git config --global user.email "requiem-ci@users.noreply.github.com"
+          git config --global user.name "RequiemGram CI"
+
+      - name: Set up Visual Studio x64 Native Tools (v14.44)
+        uses: Eden-CI/msvc-dev-cmd@master
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+          toolset: '14.44'
+
+      - name: Configure NuGet sources
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      - name: Cache ThirdParty tools
+        id: cache-third-party
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-third-party-
+
+      - name: Cache Libraries (win64)
+        id: cache-libs
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-${{ env.BUILD_TYPE }}-${{ env.CACHE_KEY }}
+          restore-keys: |
+            ${{ runner.OS }}-x64-libs-${{ env.BUILD_TYPE }}-
+            ${{ runner.OS }}-x64-libs-
+
+      - name: Prepare ThirdParty and Libraries
+        run: |
+          set CARGO_INCREMENTAL=0
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat %PREPARE_ARGS%
+
+      - name: Prune intermediate build files to keep cache compact
+        shell: bash
+        run: |
+          if [ -f "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" ]; then
+            bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out \
+              -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' \
+              -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' \
+              -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' \
+              -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+          fi
+
+      - name: Configure & Build RequiemGram Desktop
+        if: env.ONLY_CACHE == 'false'
+        env:
+          SECRET_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          SECRET_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          cd %TBUILD%\%REPO_NAME%\Telegram
+
+          set "API_FLAGS=-D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627"
+          if not "%SECRET_API_ID%"=="" (
+            if not "%SECRET_API_HASH%"=="" (
+              echo Using custom TDESKTOP_API_ID and TDESKTOP_API_HASH from GitHub Secrets
+              set "API_FLAGS=-D TDESKTOP_API_ID=%SECRET_API_ID% -D TDESKTOP_API_HASH=%SECRET_API_HASH%"
+            )
+          )
+
+          set "EXTRA_FLAGS="
+          if "%BUILD_TYPE%"=="Debug" (
+            set "EXTRA_FLAGS=-D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT="
+          )
+
+          call configure.bat ^
+            -G "Ninja Multi-Config" ^
+            %API_FLAGS% ^
+            -D CMAKE_CONFIGURATION_TYPES=%BUILD_TYPE% ^
+            -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
+            -D DESKTOP_APP_ENABLE_LTO=%LTO_FLAG% ^
+            %EXTRA_FLAGS%
+
+          cmake --build ..\out --config %BUILD_TYPE% --target Telegram --parallel
+
+      - name: Package RequiemGram Portable ZIP
+        if: env.ONLY_CACHE == 'false'
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:TBUILD "$($env:REPO_NAME)\out\$($env:BUILD_TYPE)"
+          $repoDir = Join-Path $env:TBUILD $env:REPO_NAME
+          $stageDir = Join-Path $env:GITHUB_WORKSPACE "stage\RequiemGram"
+          $artDir = Join-Path $env:GITHUB_WORKSPACE "artifact"
+          New-Item -ItemType Directory -Force -Path $stageDir, $artDir | Out-Null
+
+          $exe = Join-Path $outDir "RequiemGram.exe"
+          if (-not (Test-Path $exe)) {
+            $exe = Join-Path $outDir "AyuGram.exe"
+          }
+          if (-not (Test-Path $exe)) {
+            $exe = Join-Path $outDir "Telegram.exe"
+          }
+          if (-not (Test-Path $exe)) {
+            Write-Error "Built executable not found in $outDir"
+            Get-ChildItem $outDir -ErrorAction SilentlyContinue
+            exit 1
+          }
+          Copy-Item $exe -Destination (Join-Path $stageDir "RequiemGram.exe") -Force
+
+          $modulesDir = Join-Path $outDir "modules"
+          if (Test-Path $modulesDir) {
+            Copy-Item $modulesDir -Destination (Join-Path $stageDir "modules") -Recurse -Force
+          }
+
+          $reqAssets = Join-Path $repoDir "requiem"
+          if (Test-Path $reqAssets) {
+            Copy-Item (Join-Path $reqAssets "*") -Destination $stageDir -Recurse -Force
+          }
+
+          $zipName = "RequiemGram-Desktop-Win64-$($env:BUILD_TYPE)-Portable.zip"
+          $zipPath = Join-Path $artDir $zipName
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $exeHash = (Get-FileHash (Join-Path $stageDir "RequiemGram.exe") -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
+          @(
+            "$exeHash  RequiemGram.exe"
+            "$zipHash  $zipName"
+          ) | Set-Content -Path (Join-Path $artDir "SHA256SUMS.txt") -Encoding utf8
+
+          Get-ChildItem $artDir | Format-Table Name, Length
+
+      - name: Upload Portable Artifact
+        if: env.ONLY_CACHE == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: RequiemGram-Desktop-Win64-${{ env.BUILD_TYPE }}
+          path: artifact\
+          retention-days: 14
+
+      - name: Publish GitHub Release (on v* tag)
+        if: env.ONLY_CACHE == 'false' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag artifact\* `
+            --title "RequiemGram Desktop $tag" `
+            --notes "Automated Windows x64 ($($env:BUILD_TYPE)) portable build of RequiemGram Desktop (AyuGram v7.6 base)."

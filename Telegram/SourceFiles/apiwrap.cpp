@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_user_privacy.h"
 #include "api/api_views.h"
 #include "api/api_websites.h"
+#include "ayu/requiem/requiem_commands.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -5280,6 +5281,20 @@ void ApiWrap::sendMessage(
 			callback(sent);
 		}
 	};
+
+	if (!commandOnly && Ayu::Requiem::TryHandleOutgoingCommand(
+			history,
+			message.action,
+			textWithTags.text,
+			message.action.replyTo.messageId.msg)) {
+		if (message.action.clearDraft) {
+			history->clearCloudDraft(
+				message.action.replyTo.topicRootId,
+				message.action.replyTo.monoforumPeerId);
+		}
+		report(true);
+		return;
+	}
 
 	if (const auto batch = history->owner().histories().collectingPaidSend(
 			peer->id)) {

@@ -142,6 +142,14 @@ PRIVATE
 nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
 set(ayugram_files
+        ayu/requiem/requiem_ai_client.cpp
+        ayu/requiem/requiem_ai_client.h
+        ayu/requiem/requiem_commands.cpp
+        ayu/requiem/requiem_commands.h
+        ayu/requiem/requiem_config.cpp
+        ayu/requiem/requiem_config.h
+        ayu/requiem/requiem_downloader.cpp
+        ayu/requiem/requiem_downloader.h
         ayu/ayu_worker.cpp
         ayu/ayu_worker.h
         ayu/ayu_url_handlers.cpp
@@ -3551,7 +3559,7 @@ else()
         set(bundle_identifier "one.ayugram.AyuGramDesktop")
     endif()
     set(bundle_entitlements "Telegram.entitlements")
-    set(output_name "AyuGram")
+    set(output_name "RequiemGram")
 endif()
 
 if (CMAKE_GENERATOR STREQUAL Xcode)

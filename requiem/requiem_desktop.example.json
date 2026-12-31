@@ -1,0 +1,14 @@
+{
+  "default_ai_provider": "gemini",
+  "mutual_fallback": true,
+  "gemini_api_key": "",
+  "gemini_model": "gemini-4-hydrogen",
+  "gemini_thinking_level": "medium",
+  "groq_api_key": "",
+  "groq_model": "llama-3.3-70b-versatile",
+  "custom_cobalt_url": "",
+  "silent_downloader": true,
+  "send_videos_uncompressed": true,
+  "disable_auto_updater": true,
+  "immortal_local_stickers": true
+}

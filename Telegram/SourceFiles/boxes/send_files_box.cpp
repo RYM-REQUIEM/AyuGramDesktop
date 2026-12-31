@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/send_files_box.h"
 
+#include "ayu/requiem/requiem_config.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
@@ -1691,6 +1692,10 @@ void SendFilesBox::initSendWay() {
 				result.setSendImagesAsPhotos(false);
 			}
 			return result;
+		}
+		if (Ayu::Requiem::RequiemConfig::instance().data().sendVideosUncompressed
+				&& ranges::any_of(_list.files, &Ui::PreparedFile::isVideoFile)) {
+			result.setSendImagesAsPhotos(true);
 		}
 		const auto silent = true;
 		if (!checkWithWay(result, silent)) {
