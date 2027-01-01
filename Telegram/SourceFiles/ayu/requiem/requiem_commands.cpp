@@ -12,6 +12,7 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "styles/style_boxes.h"
 #include "ui/chat/attach/attach_prepare.h"

@@ -38,7 +38,7 @@ void DownloadBinaryToTemp(
 		const QString &ext,
 		DownloadResult::MediaType type,
 		DownloadCallback cb) {
-	QNetworkRequest req(QUrl(url));
+	QNetworkRequest req{QUrl(url)};
 	req.setRawHeader("User-Agent", kDesktopUA);
 	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	req.setTransferTimeout(60000);
@@ -126,7 +126,7 @@ void TryCobaltAt(
 		{"videoQuality", "1080"},
 		{"filenameStyle", "basic"}
 	};
-	QNetworkRequest req(QUrl(endpoint));
+	QNetworkRequest req{QUrl(endpoint)};
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setRawHeader("Accept", "application/json");
 	req.setRawHeader("User-Agent", kDesktopUA);
@@ -167,7 +167,7 @@ void TryTwitterVx(const QString &url, const QStringList &cobaltFallback, Downloa
 		TryCobaltAt(cobaltFallback, 0, url, std::move(cb));
 		return;
 	}
-	QNetworkRequest req(QUrl(u"https://api.vxtwitter.com/"_q + m.captured(1)));
+	QNetworkRequest req{QUrl(u"https://api.vxtwitter.com/"_q + m.captured(1))};
 	req.setRawHeader("User-Agent", kDesktopUA);
 	req.setRawHeader("Accept", "application/json");
 	req.setTransferTimeout(12000);
@@ -210,7 +210,7 @@ void TryTwitterVx(const QString &url, const QStringList &cobaltFallback, Downloa
 
 void TryTikWm(const QString &url, const QStringList &cobaltFallback, DownloadCallback cb) {
 	const auto encoded = QString::fromLatin1(QUrl::toPercentEncoding(url));
-	QNetworkRequest req(QUrl(u"https://www.tikwm.com/api/?url=%1&hd=1"_q.arg(encoded)));
+	QNetworkRequest req{QUrl(u"https://www.tikwm.com/api/?url=%1&hd=1"_q.arg(encoded))};
 	req.setRawHeader("User-Agent", kDesktopUA);
 	req.setTransferTimeout(15000);
 

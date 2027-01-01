@@ -97,7 +97,7 @@ void CallGeminiGenerateContent(
 		};
 	}
 
-	QNetworkRequest req(QUrl(urlStr));
+	QNetworkRequest req{QUrl(urlStr)};
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setTransferTimeout(45000);
 
@@ -170,7 +170,7 @@ void CallGeminiModelList(
 		interBody["system_instruction"] = systemPrompt.toStdString();
 	}
 
-	QNetworkRequest req(QUrl(u"https://generativelanguage.googleapis.com/v1beta/interactions"_q));
+	QNetworkRequest req{QUrl(u"https://generativelanguage.googleapis.com/v1beta/interactions"_q)};
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setRawHeader("x-goog-api-key", apiKey.toUtf8());
 	req.setTransferTimeout(45000);
@@ -267,7 +267,7 @@ void CallGroqAsync(
 		{"temperature", 0.6}
 	};
 
-	QNetworkRequest req(QUrl(u"https://api.groq.com/openai/v1/chat/completions"_q));
+	QNetworkRequest req{QUrl(u"https://api.groq.com/openai/v1/chat/completions"_q)};
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setRawHeader("Authorization", (u"Bearer "_q + cfg.groqApiKey).toUtf8());
 	req.setTransferTimeout(45000);
