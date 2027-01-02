@@ -225,6 +225,30 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: ${{ steps.prepare-libs.outcome == 'success' && format('{0}-x64-libs-{1}-{2}', runner.OS, env.BUILD_TYPE, env.CACHE_KEY) || format('{0}-x64-libs-{1}-{2}-partial-{3}-{4}', runner.OS, env.BUILD_TYPE, env.CACHE_KEY, github.run_id, github.run_attempt) }}
 
+      - name: Expand Windows pagefile to prevent linker LNK1102 OOM
+        if: env.ONLY_CACHE == 'false'
+        shell: pwsh
+        run: |
+          $freeGb = (Get-PSDrive C).Free / 1GB
+          Write-Host ("Free space on C: {0:N1} GB" -f $freeGb)
+          if ($freeGb -gt 24) {
+            try {
+              $cs = Get-CimInstance Win32_ComputerSystem
+              if ($cs.AutomaticManagedPagefile) {
+                $cs | Set-CimInstance -Property @{ AutomaticManagedPagefile = $false }
+              }
+              $pf = Get-CimInstance Win32_PageFileSetting -Filter "Name='C:\\pagefile.sys'" -ErrorAction SilentlyContinue
+              if ($pf) {
+                $pf | Set-CimInstance -Property @{ InitialSize = 12288; MaximumSize = 16384 }
+              } else {
+                New-CimInstance -ClassName Win32_PageFileSetting -Property @{ Name = 'C:\pagefile.sys'; InitialSize = 12288; MaximumSize = 16384 } | Out-Null
+              }
+              Write-Host "Pagefile configured (12-16 GB)."
+            } catch {
+              Write-Host ("Pagefile resize skipped: " + $_.Exception.Message)
+            }
+          }
+
       - name: Configure & Build RequiemGram Desktop
         if: env.ONLY_CACHE == 'false'
         env:
@@ -241,20 +265,15 @@ jobs:
             )
           )
 
-          set "EXTRA_FLAGS="
-          if "%BUILD_TYPE%"=="Debug" (
-            set "EXTRA_FLAGS=-D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT="
-          )
-
           call configure.bat ^
             -G "Ninja Multi-Config" ^
             %API_FLAGS% ^
             -D CMAKE_CONFIGURATION_TYPES=%BUILD_TYPE% ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
             -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF ^
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
-            -D DESKTOP_APP_ENABLE_LTO=%LTO_FLAG% ^
-            %EXTRA_FLAGS%
+            -D DESKTOP_APP_ENABLE_LTO=%LTO_FLAG%
 
           cmake --build ..\out --config %BUILD_TYPE% --target Telegram --parallel
 
